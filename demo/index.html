@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minecraft 服务端玩法与 LuokixiVisuals · 机制模拟器</title>
+<style>
+  :root { --bg:#121514; --card:#1a201d; --line:#2e3a34; --ink:#e6efe9; --muted:#8fa399; --em:#4ade80; --gold:#fbbf24; --red:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; font-size:13.5px; }
+  header { padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  .grid { max-width:1100px; margin:16px auto; padding:0 16px; display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media(max-width:820px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:15px; }
+  h3 { margin:0 0 10px; font-size:14px; color:var(--em); }
+  button { background:#24302a; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:7px 11px; cursor:pointer; font-size:12.5px; margin:0 6px 6px 0; }
+  button:hover { border-color:var(--em); }
+  button.primary { background:#15803d; border-color:#4ade80; font-weight:600; }
+  .log { font-family:Consolas,monospace; font-size:12px; color:#c8d8cf; background:#0d1110; border:1px solid var(--line); border-radius:7px; padding:10px; height:150px; overflow:auto; line-height:1.55; margin-top:8px; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; border:1px solid var(--line); margin-right:6px; }
+</style>
+</head>
+<body>
+<header>
+  <div><b>Minecraft 1.20.1 / Forge 47.4.22 · KubeJS &amp; LuokixiVisuals 玩法演示台</b></div>
+  <span style="color:var(--muted);font-size:12px;">浏览器静态规则模拟器（对应仓库内真实脚本逻辑）</span>
+</header>
+<div class="grid">
+  <div class="card">
+    <h3>1. 品质抽奖保底 + 背包溢出防丢缓存 (`divine_lottery.js` / `event_rewards.js`)</h3>
+    <div style="margin-bottom:8px;">
+      <span class="tag">当前保底计数：<b id="pity" style="color:var(--gold)">0 / 10</b></span>
+      <span class="tag">溢出缓存待领：<b id="cacheCnt" style="color:var(--em)">0</b> 件</span>
+    </div>
+    <button class="primary" id="drawBtn">抽取神谕奖励</button>
+    <button id="bagBtn">背包状态：有空位</button>
+    <button id="claimBtn">领取溢出缓存</button>
+    <div class="log" id="lotLog"></div>
+  </div>
+
+  <div class="card">
+    <h3>2. 世界事件、回城复查与领地保护 (`world_events.js` / `home_compass.js` / `LuokixiVisuals`)</h3>
+    <button class="primary" id="evBlood">触发：血月 (blood_moon.js)</button>
+    <button id="evCave">触发：洞穴之夜 (cave_night.js)</button>
+    <button id="evHome">测试：回城罗盘安全复查</button>
+    <button id="evBoss">测试：Boss 地形破坏拦截 (TerrainSafetyHandler)</button>
+    <div class="log" id="evLog"></div>
+  </div>
+</div>
+<script>
+let pity = 0, bagFull = false, overflow = [];
+const lotLog = document.getElementById("lotLog"), evLog = document.getElementById("evLog");
+const addL = (el, s) => el.innerHTML = `<div>${s}</div>` + el.innerHTML;
+
+document.getElementById("bagBtn").onclick = e => {
+  bagFull = !bagFull;
+  e.target.textContent = bagFull ? "背包状态：已满（触发溢出缓存）" : "背包状态：有空位";
+};
+document.getElementById("drawBtn").onclick = () => {
+  pity++;
+  let tier = "精良遗物碎片", color = "#94a3b8";
+  if (pity >= 10 || Math.random() < 0.12) { tier = "★ 神谕传说遗物（触发保底/高品）"; color = "#fbbf24"; pity = 0; }
+  else if (Math.random() < 0.35) { tier = "史诗祝福卷轴"; color = "#c084fc"; }
+  document.getElementById("pity").textContent = `${pity} / 10`;
+  if (bagFull) {
+    overflow.push(tier);
+    document.getElementById("cacheCnt").textContent = overflow.length;
+    addL(lotLog, `<span style="color:${color}">${tier}</span> → 背包已满，安全转入<b>溢出缓存</b>避免掉落消失`);
+  } else {
+    addL(lotLog, `<span style="color:${color}">${tier}</span> → 已直接发放至玩家背包`);
+  }
+};
+document.getElementById("claimBtn").onclick = () => {
+  if (!overflow.length) return addL(lotLog, "当前溢出缓存为空。");
+  if (bagFull) return addL(lotLog, "请先腾出背包空位再领取缓存！");
+  addL(lotLog, `已从溢出缓存补发 <b>${overflow.length}</b> 件奖励：${overflow.join("、")}`);
+  overflow = []; document.getElementById("cacheCnt").textContent = 0;
+};
+document.getElementById("evBlood").onclick = () => addL(evLog, "[blood_moon.js] 血月降临：同步黑火视觉包，FTB 领地内自动启用生成保护 (ftb_claim_safezone.js)");
+document.getElementById("evCave").onclick = () => addL(evLog, "[cave_night.js] 洞穴挑战开启：矿洞刷新强化实体，战斗掉落接入 event_rewards 溢出保护");
+document.getElementById("evHome").onclick = () => addL(evLog, "[home_compass.js] 回城前复查目标坐标区块与落脚方块安全（防岩浆/窒息），校验 PASS 后传送");
+document.getElementById("evBoss").onclick = () => addL(evLog, "[LuokixiVisuals TerrainSafetyHandler] 拦截事件 Boss 爆炸破坏方块，保留战斗演出并保护主城地形");
+addL(lotLog, "点击「抽取神谕奖励」或切换背包已满体验防丢缓存与保底机制。");
+addL(evLog, "点击上方按钮模拟服务端 KubeJS 与 Java 17 Forge 模组联动机制。");
+</script>
+</body>
+</html>
